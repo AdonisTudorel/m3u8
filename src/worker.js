@@ -23,6 +23,7 @@
 
 const TORBOX_API = 'https://api.torbox.app/v1/api';
 const TORBOX_PAGE_SIZE = 1000;
+const PACK_CHUNK_SIZE = 25;
 // TorBox keeps torrents and web downloads (direct links, file hosters) in separate lists, each with its
 // own download-link endpoint. Torrent ids and play links keep their original format, so Continue
 // Watching progress saved before web downloads were added still applies.
@@ -345,12 +346,12 @@ async function torboxLibrary(env) {
     }),
   ]);
   const torbox = buildTorboxPlaylist({ torrent: torrents, web });
-  const items = [];
+  const blocks = [];
   const placed = new Set();
   const unmatched = [];
   for (const entry of extra.entries) {
     if (!entry.torbox) {
-      items.push(entry);
+      blocks.push([entry]);
       continue;
     }
     const words = matchText(entry.torbox);
@@ -360,10 +361,15 @@ async function torboxLibrary(env) {
       // A download plays only once: the first line that matches it wins.
       if (placed.has(group)) continue;
       placed.add(group);
-      items.push(...group.items);
+      blocks.push(group.items);
     }
   }
-  for (const group of torbox.groups) if (!placed.has(group)) items.push(...group.items);
+  for (const group of torbox.groups) if (!placed.has(group)) blocks.push(group.items);
+  const items = blocks.filter((block) => block.length === 1).flat();
+  const packs = blocks.filter((block) => block.length > 1);
+  for (let start = 0; packs.some((pack) => pack.length > start); start += PACK_CHUNK_SIZE) {
+    for (const pack of packs) items.push(...pack.slice(start, start + PACK_CHUNK_SIZE));
+  }
   return {
     items,
     extraCount: extra.entries.filter((entry) => !entry.torbox).length,
